@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Simulador: threshold do RAG — precision × recall</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #eef1f4;
+        --surface: #ffffff;
+        --surface-2: #f6f8fa;
+        --ink: #17202b;
+        --muted: #5b6a78;
+        --line: #d7dfe7;
+        --teal: #0b7a75;
+        --teal-soft: rgba(11, 122, 117, 0.14);
+        --amber: #c26a08;
+        --amber-soft: rgba(194, 106, 8, 0.13);
+        --warn-bg: #fdf3e0;
+        --warn-line: #e3b45c;
+        --warn-ink: #6b4a08;
+        --accent-ink: #ffffff;
+        --shadow: 0 1px 2px rgba(23, 32, 43, 0.05), 0 10px 30px rgba(23, 32, 43, 0.06);
+        --radius: 16px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e1319;
+          --surface: #161e27;
+          --surface-2: #1b2530;
+          --ink: #e8eef4;
+          --muted: #9fb0bf;
+          --line: #2b3947;
+          --teal: #2bb3a7;
+          --teal-soft: rgba(43, 179, 167, 0.16);
+          --amber: #e89a3c;
+          --amber-soft: rgba(232, 154, 60, 0.16);
+          --warn-bg: #2b2110;
+          --warn-line: #8a6a2a;
+          --warn-ink: #f0d29a;
+          --accent-ink: #06231f;
+          --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.35);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      @media (prefers-reduced-motion: reduce) {
+        html { scroll-behavior: auto; }
+        * { transition: none !important; }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        max-width: 1020px;
+        margin: 0 auto;
+        padding: 28px 18px 56px;
+      }
+      h1, h2, h3 {
+        font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+        line-height: 1.18;
+        margin: 0;
+        font-weight: 650;
+      }
+      h1 { font-size: clamp(1.7rem, 4.5vw, 2.5rem); letter-spacing: -0.01em; }
+      h2 { font-size: clamp(1.3rem, 3vw, 1.65rem); margin-bottom: 10px; }
+      h3 { font-size: 1.08rem; margin-bottom: 6px; }
+      p { margin: 0 0 12px; }
+      section { margin-top: 40px; }
+      .lede {
+        margin-top: 14px;
+        font-size: clamp(1.05rem, 2.6vw, 1.22rem);
+        line-height: 1.6;
+        max-width: 46em;
+      }
+      .lede strong { color: var(--teal); }
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        padding: clamp(16px, 3.5vw, 28px);
+      }
+      .sim-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px 18px;
+      }
+      .sim-head h2 { margin-bottom: 0; }
+      .base-info { color: var(--muted); font-size: 0.92rem; margin: 0; }
+      .base-info strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+      /* Controls */
+      .controls {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 18px 26px;
+        margin-top: 20px;
+      }
+      @media (max-width: 760px) {
+        .controls { grid-template-columns: 1fr; gap: 6px; }
+      }
+      .control label {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 10px;
+        font-weight: 600;
+        font-size: 0.98rem;
+        min-height: 32px;
+      }
+      .control .value {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: var(--teal);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .control .hint {
+        color: var(--muted);
+        font-size: 0.86rem;
+        margin: 2px 0 0;
+        min-height: 1.3em;
+      }
+      .scale {
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+        font-size: 0.78rem;
+        font-variant-numeric: tabular-nums;
+        margin-top: -2px;
+      }
+      input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 44px;
+        background: transparent;
+        cursor: pointer;
+        margin: 0;
+      }
+      input[type="range"]::-webkit-slider-runnable-track {
+        height: 6px;
+        border-radius: 3px;
+        background: var(--line);
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 28px;
+        height: 28px;
+        margin-top: -11px;
+        border-radius: 50%;
+        background: var(--teal);
+        border: 3px solid var(--surface);
+        box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
+      }
+      input[type="range"]::-moz-range-track {
+        height: 6px;
+        border-radius: 3px;
+        background: var(--line);
+      }
+      input[type="range"]::-moz-range-thumb {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: var(--teal);
+        border: 3px solid var(--surface);
+        box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
+      }
+      input[type="range"]:focus-visible,
+      button:focus-visible,
+      textarea:focus-visible,
+      a:focus-visible {
+        outline: 3px solid var(--teal);
+        outline-offset: 2px;
+      }
+      .sim-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px 18px;
+        margin-top: 14px;
+      }
+      button {
+        min-height: 44px;
+        padding: 10px 20px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--teal);
+        color: var(--accent-ink);
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+        transition: filter 0.15s ease;
+      }
+      button:hover { filter: brightness(1.1); }
+      button:active { filter: brightness(0.95); }
+      .draw-info { color: var(--muted); font-size: 0.9rem; margin: 0; }
+
+      /* Chart */
+      .chart-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 18px;
+        margin: 22px 0 4px;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 22px;
+        font-size: 0.94rem;
+      }
+      .scale-toggle {
+        display: inline-flex;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 3px;
+        gap: 3px;
+        background: var(--surface-2);
+      }
+      .scale-toggle button {
+        min-height: 38px;
+        padding: 6px 14px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 0.88rem;
+        font-weight: 600;
+      }
+      .scale-toggle button[aria-pressed="true"] {
+        background: var(--teal);
+        color: var(--accent-ink);
+      }
+      .legend span { display: inline-flex; align-items: center; gap: 8px; }
+      .swatch { width: 16px; height: 16px; border-radius: 4px; flex: none; }
+      .swatch.rel { background: var(--teal); }
+      .swatch.irr { background: var(--amber); }
+      .legend .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+      .chart-wrap { margin-top: 2px; }
+      svg.hist { display: block; width: 100%; height: auto; }
+      .chart-note { color: var(--muted); font-size: 0.88rem; margin-top: 6px; }
+
+      /* Metrics */
+      .counts {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+        margin-top: 20px;
+      }
+      .rates {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        margin-top: 12px;
+      }
+      @media (max-width: 760px) {
+        .counts { grid-template-columns: repeat(2, 1fr); }
+        .rates { grid-template-columns: 1fr; }
+      }
+      .metric {
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px 16px;
+      }
+      .metric .name {
+        font-size: 0.86rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin: 0 0 2px;
+      }
+      .metric .name .tag {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        text-transform: none;
+        letter-spacing: 0;
+      }
+      .metric .num {
+        font-size: 1.85rem;
+        font-weight: 750;
+        line-height: 1.15;
+        font-variant-numeric: tabular-nums;
+        margin: 0;
+      }
+      .rates .metric .num { font-size: 2.3rem; color: var(--teal); }
+      .metric .reading { color: var(--muted); font-size: 0.92rem; margin: 4px 0 0; }
+      .metric.fp .num { color: var(--amber); }
+      .metric.fn .num { color: var(--amber); }
+
+      .warning {
+        margin-top: 16px;
+        background: var(--warn-bg);
+        border: 1px solid var(--warn-line);
+        border-radius: 12px;
+        padding: 14px 18px;
+        color: var(--warn-ink);
+      }
+      .warning[hidden] { display: none; }
+      .warning p { margin: 0; }
+      .warning strong { font-variant-numeric: tabular-nums; }
+
+      .model-note {
+        color: var(--muted);
+        font-size: 0.88rem;
+        margin-top: 18px;
+        max-width: 62em;
+      }
+
+      /* Example */
+      .versus {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+        margin-top: 14px;
+      }
+      @media (max-width: 700px) { .versus { grid-template-columns: 1fr; } }
+      .versus .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 18px 20px;
+      }
+      .versus .card.fp { background: var(--amber-soft); border-color: transparent; }
+      .versus .card.fn { background: var(--teal-soft); border-color: transparent; }
+      .versus p { margin: 0; }
+      .closing { margin-top: 16px; max-width: 48em; }
+
+      /* Formulas */
+      .formula-list { display: grid; gap: 0; margin-top: 8px; }
+      .formula {
+        display: grid;
+        grid-template-columns: minmax(210px, 340px) 1fr;
+        gap: 6px 28px;
+        align-items: baseline;
+        padding: 16px 4px;
+        border-top: 1px solid var(--line);
+      }
+      .formula:last-child { border-bottom: 1px solid var(--line); }
+      @media (max-width: 640px) { .formula { grid-template-columns: 1fr; } }
+      .formula .expr {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-size: clamp(1.02rem, 3.4vw, 1.25rem);
+        font-weight: 700;
+        color: var(--teal);
+        overflow-wrap: break-word;
+      }
+      .formula p { margin: 0; color: var(--muted); }
+      .formula p strong { color: var(--ink); }
+
+      /* Exercise */
+      .exercise {
+        background: var(--surface);
+        border: 2px solid var(--teal);
+        border-radius: var(--radius);
+        padding: clamp(18px, 3.5vw, 28px);
+      }
+      .exercise .question {
+        font-size: clamp(1.08rem, 2.8vw, 1.28rem);
+        line-height: 1.55;
+        max-width: 44em;
+      }
+      .exercise ol { margin: 14px 0 0; padding-left: 1.4em; max-width: 46em; }
+      .exercise li { margin-bottom: 6px; }
+      .exercise label {
+        display: block;
+        font-weight: 600;
+        margin-top: 18px;
+        margin-bottom: 6px;
+      }
+      .exercise textarea {
+        width: 100%;
+        min-height: 76px;
+        resize: vertical;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface-2);
+        color: var(--ink);
+        font: inherit;
+        padding: 10px 12px;
+      }
+      .exercise .small { color: var(--muted); font-size: 0.86rem; margin-top: 6px; }
+      a { color: var(--teal); font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Simulador: threshold do RAG — precision × recall</h1>
+
+      <!-- 1. Intuição -->
+      <p class="lede">
+        Subir o threshold de similaridade deixa entrar <strong>menos documento errado</strong> no
+        contexto — mas também <strong>joga fora documento relevante</strong> que ficou um pouco
+        abaixo do corte. Baixar o threshold faz o caminho inverso: recupera quase tudo que importa,
+        ao preço de arrastar junto muito ruído. Não existe threshold “certo”: existe o
+        <strong>custo de cada erro</strong> no seu caso de uso, e é ele que deveria decidir onde o
+        corte fica.
+      </p>
+
+      <!-- 2. Simulador -->
+      <section id="simulador" aria-labelledby="sim-titulo">
+        <div class="panel">
+          <div class="sim-head">
+            <h2 id="sim-titulo">O simulador</h2>
+            <p class="base-info" id="baseInfo"></p>
+          </div>
+
+          <div class="controls">
+            <div class="control">
+              <label for="threshold">
+                Threshold de similaridade
+                <span class="value" id="thresholdValue">0,70</span>
+              </label>
+              <input type="range" id="threshold" min="0.30" max="0.95" step="0.01" value="0.70" />
+              <div class="scale"><span>0,30</span><span>0,95</span></div>
+              <p class="hint">Só entra documento com score igual ou acima do corte.</p>
+            </div>
+
+            <div class="control">
+              <label for="proportion">
+                Relevantes na base
+                <span class="value" id="proportionValue">10%</span>
+              </label>
+              <input type="range" id="proportion" min="1" max="50" step="1" value="10" />
+              <div class="scale"><span>1%</span><span>50%</span></div>
+              <p class="hint">A taxa-base: quanto da base realmente responde à consulta.</p>
+            </div>
+
+            <div class="control">
+              <label for="separation">
+                Separação (qualidade do embedding)
+                <span class="value" id="separationValue">média</span>
+              </label>
+              <input type="range" id="separation" min="0" max="100" step="1" value="50" />
+              <div class="scale"><span>baixa</span><span>alta</span></div>
+              <p class="hint" id="separationHint"></p>
+            </div>
+          </div>
+
+          <div class="sim-actions">
+            <button type="button" id="resample">Sortear nova base</button>
+            <p class="draw-info" id="drawInfo"></p>
+          </div>
+
+          <div class="chart-head">
+            <div class="legend" aria-hidden="true">
+              <span><span class="swatch rel"></span>Relevantes <span class="n" id="legendRel"></span></span>
+              <span><span class="swatch irr"></span>Irrelevantes <span class="n" id="legendIrr"></span></span>
+            </div>
+            <div class="scale-toggle" role="group" aria-label="Escala do histograma">
+              <button type="button" id="scaleDensity" aria-pressed="true">Densidade por grupo</button>
+              <button type="button" id="scaleCounts" aria-pressed="false">Contagens</button>
+            </div>
+          </div>
+
+          <div class="chart-wrap">
+            <svg class="hist" id="histogram" viewBox="0 0 760 360" role="img"
+                 aria-label="Histograma dos scores de similaridade"></svg>
+          </div>
+          <p class="chart-note" id="chartNote"></p>
+
+          <div class="counts">
+            <div class="metric">
+              <p class="name">Recuperados</p>
+              <p class="num" id="mRetrieved">—</p>
+              <p class="reading" id="rRetrieved"></p>
+            </div>
+            <div class="metric">
+              <p class="name">Verdadeiros positivos <span class="tag">(TP)</span></p>
+              <p class="num" id="mTP">—</p>
+              <p class="reading">Relevantes que passaram do corte e entraram.</p>
+            </div>
+            <div class="metric fp">
+              <p class="name">Falsos positivos <span class="tag">(FP)</span></p>
+              <p class="num" id="mFP">—</p>
+              <p class="reading">Irrelevantes que passaram e vão ocupar o contexto.</p>
+            </div>
+            <div class="metric fn">
+              <p class="name">Falsos negativos <span class="tag">(FN)</span></p>
+              <p class="num" id="mFN">—</p>
+              <p class="reading">Relevantes abaixo do corte, invisíveis para o LLM.</p>
+            </div>
+          </div>
+
+          <div class="rates">
+            <div class="metric">
+              <p class="name">Precision</p>
+              <p class="num" id="mPrecision">—</p>
+              <p class="reading" id="rPrecision"></p>
+            </div>
+            <div class="metric">
+              <p class="name">Recall</p>
+              <p class="num" id="mRecall">—</p>
+              <p class="reading" id="rRecall"></p>
+            </div>
+            <div class="metric">
+              <p class="name">F1</p>
+              <p class="num" id="mF1">—</p>
+              <p class="reading" id="rF1"></p>
+            </div>
+          </div>
+
+          <div class="warning" id="baseRateWarning" hidden>
+            <p id="baseRateText"></p>
+          </div>
+
+          <p class="model-note">
+            Modelo simplificado, de propósito: 2.000 documentos, scores sorteados de distribuições
+            normais (σ = 0,10 nos dois grupos) e só o threshold decidindo — sem top-k, reranking ou
+            chunking. Ao mover proporção e separação, os mesmos sorteios padronizados são
+            reaproveitados, para você comparar cenários sem o ruído de uma nova amostra; o botão
+            sorteia uma base nova de verdade.
+          </p>
+        </div>
+      </section>
+
+      <!-- 3. Exemplo prático -->
+      <section aria-labelledby="exemplo-titulo">
+        <h2 id="exemplo-titulo">Na busca de precedentes jurídicos</h2>
+        <p style="max-width: 48em">
+          Pense na sua busca de casos: a consulta chega, o Qdrant devolve candidatos por similaridade
+          e o threshold decide o que vira contexto para o LLM. Os dois erros aparecem assim:
+        </p>
+        <div class="versus">
+          <div class="card fp">
+            <h3>Falso positivo: entra o que não devia</h3>
+            <p>
+              Um acórdão de outra matéria, com vocabulário parecido, passa do corte e polui o
+              contexto. O LLM pode citar um precedente que não se aplica ao caso — e o usuário recebe
+              uma resposta confiante, bem escrita e errada na fundamentação.
+            </p>
+          </div>
+          <div class="card fn">
+            <h3>Falso negativo: fica fora o que importava</h3>
+            <p>
+              O precedente que mudaria a resposta — a tese vencedora, a exceção à regra — pontuou um
+              pouco abaixo do corte e nunca chegou ao modelo. A resposta sai plausível, mas incompleta
+              justamente no ponto decisivo.
+            </p>
+          </div>
+        </div>
+        <p class="closing">
+          Qual erro custa mais depende do uso. Numa triagem exploratória, em que um humano revisa os
+          resultados, perder o precedente decisivo é pior: vale baixar o threshold e aceitar ruído.
+          Numa resposta final com citações, que o usuário tende a confiar sem conferir, o precedente
+          errado citado é o desastre: vale subir o corte e aceitar perder alguns relevantes. O
+          threshold é essa decisão, disfarçada de número.
+        </p>
+      </section>
+
+      <!-- 4. Fórmulas -->
+      <section aria-labelledby="formulas-titulo">
+        <h2 id="formulas-titulo">As fórmulas, em linguagem simples</h2>
+        <div class="formula-list">
+          <div class="formula">
+            <span class="expr">precision = TP / (TP + FP)</span>
+            <p>
+              <strong>“Do que entrou, quanto prestava?”</strong> Entre os documentos recuperados, a
+              fração que era realmente relevante. Precision baixa = contexto poluído.
+            </p>
+          </div>
+          <div class="formula">
+            <span class="expr">recall = TP / (TP + FN)</span>
+            <p>
+              <strong>“Do que prestava, quanto eu achei?”</strong> Entre todos os relevantes da base,
+              a fração que o corte deixou passar. Recall baixo = precedente importante escondido.
+            </p>
+          </div>
+          <div class="formula">
+            <span class="expr">F1 = 2 · precision · recall / (precision + recall)</span>
+            <p>
+              <strong>“Um número só para o equilíbrio.”</strong> É a média harmônica dos dois: ela
+              fica perto do lado mais fraco, então só é alta quando precision <em>e</em> recall estão
+              altos ao mesmo tempo. Útil para comparar cortes — perigosa se os dois erros tiverem
+              custos muito diferentes.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Exercício -->
+      <section aria-labelledby="exercicio-titulo">
+        <div class="exercise">
+          <h2 id="exercicio-titulo">Exercício: preveja antes de mexer</h2>
+          <p class="question">
+            Mantendo o threshold exatamente onde está, o que acontece com a <strong>precision</strong>
+            e com o <strong>recall</strong> se a proporção de documentos relevantes na base cair de
+            <strong>20%</strong> para <strong>2%</strong>?
+          </p>
+          <ol>
+            <li>No <a href="#simulador">simulador</a>, ajuste “Relevantes na base” para 20% e anote precision e recall.</li>
+            <li>Escreva sua previsão abaixo — direção e tamanho aproximado da mudança nos dois números, e o porquê.</li>
+            <li>Só então baixe a proporção para 2%, sem tocar no threshold, e confira.</li>
+          </ol>
+          <label for="prediction">Sua previsão</label>
+          <textarea id="prediction" placeholder="Ex.: a precision vai… porque…; o recall vai… porque…"></textarea>
+          <p class="small">Fica só nesta tela, enquanto a página estiver aberta — nada é salvo.</p>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var N = 2000;
+        var SIGMA = 0.10;
+
+        var els = {
+          threshold: document.getElementById("threshold"),
+          proportion: document.getElementById("proportion"),
+          separation: document.getElementById("separation"),
+          thresholdValue: document.getElementById("thresholdValue"),
+          proportionValue: document.getElementById("proportionValue"),
+          separationValue: document.getElementById("separationValue"),
+          separationHint: document.getElementById("separationHint"),
+          baseInfo: document.getElementById("baseInfo"),
+          drawInfo: document.getElementById("drawInfo"),
+          legendRel: document.getElementById("legendRel"),
+          legendIrr: document.getElementById("legendIrr"),
+          histogram: document.getElementById("histogram"),
+          chartNote: document.getElementById("chartNote"),
+          scaleDensity: document.getElementById("scaleDensity"),
+          scaleCounts: document.getElementById("scaleCounts"),
+          resample: document.getElementById("resample"),
+          warning: document.getElementById("baseRateWarning"),
+          warningText: document.getElementById("baseRateText")
+        };
+
+        var fmtInt = new Intl.NumberFormat("pt-BR");
+        function fmtScore(x) {
+          return x.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+        function fmtPct(x) {
+          return (x * 100).toLocaleString("pt-BR", {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1
+          }) + "%";
+        }
+        function fmtPer10(x) {
+          return (x * 10).toLocaleString("pt-BR", {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1
+          });
+        }
+
+        // --- Monte Carlo sample -------------------------------------------
+        // Each document carries a standard-normal draw (z) and a random rank.
+        // The k lowest ranks are the relevant ones, so the proportion slider
+        // gives an exact count; the separation slider remaps the same z's to
+        // new means. Comparisons stay free of resampling noise.
+        var zScores = new Float64Array(N);
+        var ranks = new Int32Array(N);
+        var drawNumber = 0;
+
+        function gaussian() {
+          var u = 0, v = 0;
+          while (u === 0) u = Math.random();
+          while (v === 0) v = Math.random();
+          return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+        }
+
+        function drawBase() {
+          var order = new Array(N);
+          var i;
+          for (i = 0; i < N; i++) {
+            zScores[i] = gaussian();
+            order[i] = i;
+          }
+          // Fisher–Yates shuffle gives each document a random relevance rank.
+          for (i = N - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+          }
+          for (i = 0; i < N; i++) ranks[order[i]] = i;
+          drawNumber += 1;
+        }
+
+        function means(separation) {
+          // separation in [0, 1]: distributions slide apart as embedding
+          // quality rises.
+          return {
+            rel: 0.62 + 0.20 * separation,
+            irr: 0.55 - 0.15 * separation
+          };
+        }
+
+        function separationLabel(s) {
+          if (s < 0.34) return "baixa";
+          if (s < 0.67) return "média";
+          return "alta";
+        }
+
+        // --- Histogram ------------------------------------------------------
+        var X_MIN = 0.10, X_MAX = 1.00, BIN = 0.02;
+        var N_BINS = Math.round((X_MAX - X_MIN) / BIN);
+        // "density": each bar is the % of its own group, so both shapes stay
+        // visible even when relevant documents are a tiny minority.
+        // "counts": raw document counts, which expose the base-rate mass.
+        var chartMode = "density";
+
+        function renderHistogram(relBins, irrBins, threshold, nRel, nIrr) {
+          var W = 760, H = 360;
+          var m = { top: 34, right: 14, bottom: 42, left: 46 };
+          var plotW = W - m.left - m.right;
+          var plotH = H - m.top - m.bottom;
+          var density = chartMode === "density";
+          var relVals = relBins.map(function (c) { return density ? (c / nRel) * 100 : c; });
+          var irrVals = irrBins.map(function (c) { return density ? (c / nIrr) * 100 : c; });
+          var maxVal = density ? 1 : 1;
+          var i;
+          for (i = 0; i < N_BINS; i++) {
+            maxVal = Math.max(maxVal, relVals[i], irrVals[i]);
+          }
+          var step = density
+            ? 2
+            : maxVal > 200 ? 100 : maxVal > 80 ? 50 : maxVal > 32 ? 20 : 10;
+          var yMax = Math.ceil(maxVal / step) * step;
+
+          function x(score) { return m.left + ((score - X_MIN) / (X_MAX - X_MIN)) * plotW; }
+          function y(count) { return m.top + plotH - (count / yMax) * plotH; }
+          var binW = plotW / N_BINS;
+
+          var s = "";
+          // Retrieved region shading (right of threshold).
+          s += '<rect x="' + x(threshold).toFixed(1) + '" y="' + m.top + '" width="' +
+               (x(X_MAX) - x(threshold)).toFixed(1) + '" height="' + plotH +
+               '" fill="var(--teal-soft)"/>';
+          // Region labels.
+          s += '<text x="' + (m.left + 4) + '" y="' + (m.top - 12) +
+               '" font-size="13" fill="var(--muted)">descartado</text>';
+          s += '<text x="' + (W - m.right - 4) + '" y="' + (m.top - 12) +
+               '" font-size="13" text-anchor="end" fill="var(--teal)" font-weight="600">recuperado</text>';
+
+          // Gridlines + y labels.
+          for (var g = 0; g <= yMax; g += step) {
+            s += '<line x1="' + m.left + '" x2="' + (W - m.right) + '" y1="' + y(g).toFixed(1) +
+                 '" y2="' + y(g).toFixed(1) + '" stroke="var(--line)" stroke-width="1"/>';
+            s += '<text x="' + (m.left - 8) + '" y="' + (y(g) + 4).toFixed(1) +
+                 '" font-size="12" text-anchor="end" fill="var(--muted)">' +
+                 g + (density ? "%" : "") + "</text>";
+          }
+
+          // Bars: irrelevant first, relevant on top so it stays visible
+          // when the base rate is tiny.
+          function bars(bins, fill, opacity, stroke) {
+            var out = "";
+            for (var b = 0; b < N_BINS; b++) {
+              if (bins[b] === 0) continue;
+              var bx = m.left + b * binW;
+              out += '<rect x="' + (bx + 0.5).toFixed(1) + '" y="' + y(bins[b]).toFixed(1) +
+                     '" width="' + Math.max(binW - 1, 1).toFixed(1) + '" height="' +
+                     (m.top + plotH - y(bins[b])).toFixed(1) + '" fill="' + fill +
+                     '" fill-opacity="' + opacity + '"' +
+                     (stroke ? ' stroke="' + stroke + '" stroke-width="0.75"' : "") + "/>";
+            }
+            return out;
+          }
+          s += bars(irrVals, "var(--amber)", 0.62, null);
+          s += bars(relVals, "var(--teal)", 0.72, "var(--teal)");
+
+          // Threshold line + label.
+          var tx = x(threshold);
+          s += '<line x1="' + tx.toFixed(1) + '" x2="' + tx.toFixed(1) + '" y1="' + (m.top - 6) +
+               '" y2="' + (m.top + plotH) + '" stroke="var(--ink)" stroke-width="2.5"/>';
+          var label = "threshold " + fmtScore(threshold);
+          var labelW = 118;
+          var labelX = Math.min(Math.max(tx - labelW / 2, m.left), W - m.right - labelW);
+          s += '<rect x="' + labelX.toFixed(1) + '" y="' + (m.top + 6) + '" width="' + labelW +
+               '" height="24" rx="12" fill="var(--ink)"/>';
+          s += '<text x="' + (labelX + labelW / 2).toFixed(1) + '" y="' + (m.top + 22) +
+               '" font-size="13" font-weight="600" text-anchor="middle" fill="var(--bg)">' +
+               label + "</text>";
+
+          // X axis ticks.
+          var ticks = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
+          for (i = 0; i < ticks.length; i++) {
+            s += '<text x="' + x(ticks[i]).toFixed(1) + '" y="' + (H - m.bottom + 22) +
+                 '" font-size="12.5" text-anchor="middle" fill="var(--muted)">' +
+                 fmtScore(ticks[i]) + "</text>";
+          }
+          s += '<text x="' + (m.left + plotW / 2) + '" y="' + (H - 4) +
+               '" font-size="12.5" text-anchor="middle" fill="var(--muted)">score de similaridade</text>';
+
+          els.histogram.innerHTML = s;
+          els.histogram.setAttribute(
+            "aria-label",
+            "Histograma de " + fmtInt.format(N) + " documentos: " + fmtInt.format(nRel) +
+            " relevantes e " + fmtInt.format(nIrr) + " irrelevantes, com threshold em " +
+            fmtScore(threshold) + ". Documentos à direita da linha são recuperados."
+          );
+        }
+
+        // --- Main update ----------------------------------------------------
+        function update() {
+          var threshold = parseFloat(els.threshold.value);
+          var proportion = parseInt(els.proportion.value, 10) / 100;
+          var separation = parseInt(els.separation.value, 10) / 100;
+          var mu = means(separation);
+          var nRel = Math.round(proportion * N);
+          var nIrr = N - nRel;
+
+          var relBins = new Array(N_BINS).fill(0);
+          var irrBins = new Array(N_BINS).fill(0);
+          var tp = 0, fp = 0, fn = 0;
+
+          for (var i = 0; i < N; i++) {
+            var relevant = ranks[i] < nRel;
+            var score = (relevant ? mu.rel : mu.irr) + SIGMA * zScores[i];
+            var bin = Math.floor((score - X_MIN) / BIN);
+            if (bin < 0) bin = 0;
+            if (bin >= N_BINS) bin = N_BINS - 1;
+            if (relevant) {
+              relBins[bin] += 1;
+              if (score >= threshold) tp += 1; else fn += 1;
+            } else {
+              irrBins[bin] += 1;
+              if (score >= threshold) fp += 1;
+            }
+          }
+
+          var retrieved = tp + fp;
+          var precision = retrieved > 0 ? tp / retrieved : null;
+          var recall = nRel > 0 ? tp / nRel : null;
+          var f1 = precision !== null && recall !== null && precision + recall > 0
+            ? (2 * precision * recall) / (precision + recall)
+            : 0;
+
+          // Control readouts.
+          els.thresholdValue.textContent = fmtScore(threshold);
+          els.proportionValue.textContent =
+            parseInt(els.proportion.value, 10).toLocaleString("pt-BR") + "%";
+          els.separationValue.textContent = separationLabel(separation);
+          els.separationHint.textContent =
+            "Médias dos scores: relevantes μ = " + fmtScore(mu.rel) +
+            " · irrelevantes μ = " + fmtScore(mu.irr) + ".";
+          els.baseInfo.innerHTML =
+            "Base simulada: <strong>" + fmtInt.format(N) + "</strong> documentos · " +
+            "<strong>" + fmtInt.format(nRel) + "</strong> relevantes · " +
+            "<strong>" + fmtInt.format(nIrr) + "</strong> irrelevantes";
+          els.drawInfo.textContent = "Sorteio nº " + drawNumber + " desta sessão.";
+          els.legendRel.textContent = "(" + fmtInt.format(nRel) + " documentos)";
+          els.legendIrr.textContent = "(" + fmtInt.format(nIrr) + " documentos)";
+
+          renderHistogram(relBins, irrBins, threshold, nRel, nIrr);
+          els.chartNote.textContent = chartMode === "density"
+            ? "Cada barra é a % do próprio grupo numa faixa de score de 0,02 — assim as duas " +
+              "distribuições se comparam mesmo com tamanhos muito diferentes. Troque para " +
+              "“Contagens” para ver a massa real de cada grupo. À direita da linha do threshold, " +
+              "o documento é recuperado; onde as cores se sobrepõem, nenhum corte separa os dois " +
+              "grupos sem erro."
+            : "Cada barra conta documentos numa faixa de score de 0,02 — repare como o grupo " +
+              "relevante encolhe quando a taxa-base cai. À direita da linha do threshold, o " +
+              "documento é recuperado; onde as cores se sobrepõem, nenhum corte separa os dois " +
+              "grupos sem erro.";
+
+          // Counts + plain-language readings.
+          document.getElementById("mRetrieved").textContent = fmtInt.format(retrieved);
+          document.getElementById("rRetrieved").textContent =
+            "Passaram do corte: " + fmtPct(retrieved / N) + " da base iria para o contexto.";
+          document.getElementById("mTP").textContent = fmtInt.format(tp);
+          document.getElementById("mFP").textContent = fmtInt.format(fp);
+          document.getElementById("mFN").textContent = fmtInt.format(fn);
+
+          document.getElementById("mPrecision").textContent =
+            precision === null ? "—" : fmtPct(precision);
+          document.getElementById("rPrecision").textContent = precision === null
+            ? "Nenhum documento entrou: não há o que medir."
+            : "De cada 10 documentos que entraram, " + fmtPer10(precision) + " eram relevantes.";
+
+          document.getElementById("mRecall").textContent =
+            recall === null ? "—" : fmtPct(recall);
+          document.getElementById("rRecall").textContent = recall === null
+            ? "Não há relevantes na base para encontrar."
+            : "De cada 10 relevantes da base, " + fmtPer10(recall) + " foram encontrados.";
+
+          document.getElementById("mF1").textContent = fmtPct(f1);
+          var f1Reading;
+          if (precision === null || tp === 0) {
+            f1Reading = "Sem nenhum relevante recuperado, o equilíbrio é zero.";
+          } else if (Math.abs(precision - recall) <= 0.15) {
+            f1Reading = "Precision e recall estão relativamente equilibrados neste corte.";
+          } else if (precision < recall) {
+            f1Reading = "Limitado pela precision: entra ruído demais para o recall que você ganha.";
+          } else {
+            f1Reading = "Limitado pelo recall: o corte está limpo, mas esconde relevante demais.";
+          }
+          document.getElementById("rF1").textContent = f1Reading;
+
+          // Base-rate warning.
+          if (proportion <= 0.05) {
+            var ratio = tp > 0
+              ? (fp / tp).toLocaleString("pt-BR", {
+                  minimumFractionDigits: 1, maximumFractionDigits: 1 })
+              : null;
+            var text = "<strong>Taxa-base baixa:</strong> só " +
+              els.proportionValue.textContent + " da base é relevante (" +
+              fmtInt.format(nRel) + " de " + fmtInt.format(N) + "). " +
+              "Os irrelevantes são tantos que, mesmo com threshold em " + fmtScore(threshold) +
+              ", entraram <strong>" + fmtInt.format(fp) +
+              (fp === 1 ? " falso positivo</strong>" : " falsos positivos</strong>") + " contra " +
+              "<strong>" + fmtInt.format(tp) +
+              (tp === 1 ? " verdadeiro positivo</strong>" : " verdadeiros positivos</strong>");
+            if (ratio !== null && fp > 0) {
+              text += " — " + ratio + " documento(s) errado(s) para cada um certo";
+            }
+            text += ". É a intuição bayesiana da taxa-base: a chance de um documento recuperado " +
+              "ser relevante depende de quantos relevantes existiam antes do corte, não só de " +
+              "quão bom o corte é. ";
+            if (precision !== null && precision < 0.5) {
+              text += "É por isso que a precision desaba mesmo com threshold alto — aqui, ela " +
+                "está em <strong>" + fmtPct(precision) + "</strong>.";
+            } else if (precision !== null) {
+              text += "Neste corte a precision ainda se segura em <strong>" + fmtPct(precision) +
+                "</strong>, mas repare no preço: o recall caiu para <strong>" +
+                fmtPct(recall) + "</strong>. Baixe um pouco o threshold e veja a precision " +
+                "desabar — com taxa-base baixa, não há corte que entregue os dois.";
+            }
+            els.warningText.innerHTML = text;
+            els.warning.hidden = false;
+          } else {
+            els.warning.hidden = true;
+          }
+        }
+
+        els.threshold.addEventListener("input", update);
+        els.proportion.addEventListener("input", update);
+        els.separation.addEventListener("input", update);
+        els.resample.addEventListener("click", function () {
+          drawBase();
+          update();
+        });
+        function setChartMode(mode) {
+          chartMode = mode;
+          els.scaleDensity.setAttribute("aria-pressed", mode === "density" ? "true" : "false");
+          els.scaleCounts.setAttribute("aria-pressed", mode === "counts" ? "true" : "false");
+          update();
+        }
+        els.scaleDensity.addEventListener("click", function () { setChartMode("density"); });
+        els.scaleCounts.addEventListener("click", function () { setChartMode("counts"); });
+
+        drawBase();
+        update();
+      })();
+    </script>
+  </body>
+</html>
